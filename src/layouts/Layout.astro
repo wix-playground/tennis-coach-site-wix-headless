@@ -1,0 +1,150 @@
+---
+import "../styles/global.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = "Your Tennis Coach",
+  description = "Book private tennis lessons, match-speed hitting sessions, and video review for adults and juniors, with clear pricing and in-person payment.",
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/images/private-tennis-coaching-hero.jpg" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{title}</title>
+  </head>
+  <body>
+    <div class="navigation-progress" data-navigation-progress aria-hidden="true"></div>
+    <div class="navigation-loading" data-navigation-loading role="status" aria-live="polite" aria-atomic="true">
+      <div class="navigation-loading__indicator" aria-hidden="true"></div>
+      <span>Loading...</span>
+    </div>
+    <slot />
+  </body>
+</html>
+
+<script>
+  const progress = document.querySelector("[data-navigation-progress]");
+  const loading = document.querySelector("[data-navigation-loading]");
+  let loadingTimer;
+
+  function startLoading() {
+    if (document.documentElement.dataset.navigationPending === "true") {
+      return;
+    }
+
+    document.documentElement.dataset.navigationPending = "true";
+    progress?.classList.add("is-active");
+
+    loadingTimer = window.setTimeout(() => {
+      loading?.classList.add("is-active");
+    }, 180);
+  }
+
+  function shouldHandleLink(link) {
+    if (!(link instanceof HTMLAnchorElement)) {
+      return false;
+    }
+
+    const href = link.getAttribute("href");
+    const target = link.getAttribute("target");
+
+    if (!href || href.startsWith("#") || href.startsWith("mailto:") || href.startsWith("tel:")) {
+      return false;
+    }
+
+    if (target && target !== "_self") {
+      return false;
+    }
+
+    if (link.hasAttribute("download")) {
+      return false;
+    }
+
+    const nextUrl = new URL(link.href, window.location.href);
+    if (nextUrl.origin !== window.location.origin) {
+      return false;
+    }
+
+    return nextUrl.href !== window.location.href || nextUrl.hash === "";
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    if (!shouldHandleLink(link)) {
+      return;
+    }
+
+    link?.setAttribute("aria-busy", "true");
+    link?.classList.add("is-navigation-pending");
+    startLoading();
+  });
+
+  document.addEventListener("submit", (event) => {
+    if (event.defaultPrevented || !(event.target instanceof HTMLFormElement)) {
+      return;
+    }
+
+    const form = event.target;
+    const submitter = event.submitter;
+
+    form.setAttribute("aria-busy", "true");
+    form.querySelectorAll("button, a").forEach((control) => {
+      control.classList.add("is-navigation-pending");
+    });
+    form.querySelectorAll("button").forEach((control) => {
+      if (control instanceof HTMLButtonElement) {
+        control.disabled = true;
+      }
+    });
+
+    if (submitter instanceof HTMLButtonElement) {
+      submitter.dataset.originalText = submitter.textContent?.trim() || "";
+      submitter.textContent = "Loading...";
+    }
+
+    window.setTimeout(() => {
+      form.querySelectorAll("input, select, textarea").forEach((control) => {
+        if (
+          control instanceof HTMLInputElement ||
+          control instanceof HTMLSelectElement ||
+          control instanceof HTMLTextAreaElement
+        ) {
+          if (!(control instanceof HTMLInputElement) || control.type !== "hidden") {
+            control.disabled = true;
+          }
+        }
+      });
+    }, 0);
+
+    startLoading();
+  });
+
+  window.addEventListener("pageshow", () => {
+    window.clearTimeout(loadingTimer);
+    document.documentElement.dataset.navigationPending = "false";
+    progress?.classList.remove("is-active");
+    loading?.classList.remove("is-active");
+    document.querySelectorAll(".is-navigation-pending").forEach((element) => {
+      element.classList.remove("is-navigation-pending");
+      element.removeAttribute("aria-busy");
+    });
+  });
+</script>

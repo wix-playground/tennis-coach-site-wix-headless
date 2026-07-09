@@ -1,0 +1,527 @@
+---
+import Panel from "./ui/Panel.astro";
+import EmptyState from "./ui/EmptyState.astro";
+import type { MemberProfile } from "../utils/auth";
+import type { BookingData } from "../utils/booking-service";
+
+interface Props {
+  class?: string;
+  memberProfile?: MemberProfile | null;
+  initialBookingDetails?: Partial<BookingData>;
+}
+
+const {
+  class: className = "",
+  memberProfile = null,
+  initialBookingDetails = {},
+} = Astro.props;
+---
+
+<div id="booking-form-container" class={className}>
+  <Panel isEmptyState={true}>
+    <EmptyState
+      icon="calendar"
+      message="Select a date and time to continue."
+    />
+  </Panel>
+</div>
+<script type="application/json" id="member-profile-data" set:html={JSON.stringify(memberProfile)} />
+<script type="application/json" id="initial-booking-details-data" set:html={JSON.stringify(initialBookingDetails)} />
+
+<script>
+  import { formatDisplayDate } from "../utils/date-utils";
+  import {
+    createBooking,
+    type BookingService,
+    type BookingData,
+    type TimeSlot,
+  } from "../utils/booking-service";
+  import { createElement, replaceContent } from "../utils/dom-utils";
+  import {
+    onDateSelected,
+    onTimeSlotSelected,
+    onSessionTypeChanged,
+    dispatchBookingSubmittingChanged,
+  } from "../utils/event-utils";
+  import {
+    clearPendingBookingSelection,
+    getDateKey,
+    savePendingBookingSelection,
+  } from "../utils/booking-selection-storage";
+
+  let selectedDate: Date | null = null;
+  let selectedSlot: TimeSlot | null = null;
+  let selectedService: BookingService | null = null;
+  let isSubmitting = false;
+  let bookingError = "";
+  const memberProfile = getMemberProfile();
+  const initialDetails = getInitialBookingDetails();
+  const savedBookingDetails = getSavedBookingDetails();
+  let currentFormValues: BookingData = {
+    ...initialDetails,
+    ...savedBookingDetails,
+    trainingLocation:
+      savedBookingDetails.trainingLocation ||
+      initialDetails.trainingLocation ||
+      "",
+    notes: "",
+  };
+
+  const bookingFormContainer = document.getElementById(
+    "booking-form-container"
+  );
+  onDateSelected((date) => {
+    saveCurrentFormValues();
+    selectedDate = date;
+    selectedSlot = null;
+    bookingError = "";
+    updateBookingForm();
+  });
+
+  onTimeSlotSelected((slot) => {
+    saveCurrentFormValues();
+    selectedSlot = slot;
+    bookingError = "";
+    updateBookingForm();
+
+    // Scroll to booking form
+    setTimeout(() => {
+      bookingFormContainer?.scrollIntoView({ behavior: "smooth" });
+    }, 100);
+  });
+
+  onSessionTypeChanged((service) => {
+    saveCurrentFormValues();
+    selectedService = service;
+    // Reset the selected slot when changing session types
+    selectedSlot = null;
+    bookingError = "";
+    updateBookingForm();
+  });
+
+  function updateBookingForm(): void {
+    if (!bookingFormContainer) return;
+
+    replaceContent(bookingFormContainer, "");
+
+    if (!selectedDate || !selectedSlot || !selectedService) {
+      const emptyState = createElement("div", {
+        className: "glass-panel p-6 text-center",
+      });
+
+      const icon = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "svg"
+      );
+      icon.setAttribute("class", "h-6 w-6 mx-auto mb-2 text-muted-foreground");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("fill", "none");
+      icon.setAttribute("stroke", "currentColor");
+      icon.setAttribute("stroke-width", "2");
+      icon.setAttribute("stroke-linecap", "round");
+      icon.setAttribute("stroke-linejoin", "round");
+
+      icon.innerHTML = `
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+        <circle cx="12" cy="15" r="3" />
+      `;
+
+      const message = createElement(
+        "p",
+        {
+          className: "text-sm text-muted-foreground",
+        },
+        "Select a date and time to continue."
+      );
+
+      emptyState.appendChild(icon);
+      emptyState.appendChild(message);
+      bookingFormContainer.appendChild(emptyState);
+      return;
+    }
+
+    const panel = createElement("div", { className: "glass-panel" });
+    const formattedDate = formatDisplayDate(selectedDate);
+    const formattedTime = selectedSlot.display;
+    const contentWrapper = createElement("div", { className: "p-6" });
+
+    const header = createElement(
+      "h3",
+      {
+        className: "text-base font-medium mb-4",
+      },
+      "Complete your booking"
+    );
+
+    const summary = createElement("div", {
+      className: "mb-6 p-3 bg-secondary/50 rounded-lg space-y-1",
+    });
+
+    const serviceInfo = createElement("p", {
+      className: "text-sm font-medium",
+    });
+    const serviceLabel = createElement(
+      "span",
+      { className: "text-muted-foreground" },
+      "Service: "
+    );
+    const serviceValue = document.createTextNode(
+      `${selectedService.name} - ${selectedService.price}`
+    );
+
+    const dateInfo = createElement(
+      "p",
+      {
+        className: "text-sm font-medium",
+      },
+      `<span class="text-muted-foreground">Date: </span>${formattedDate}`
+    );
+
+    const timeInfo = createElement(
+      "p",
+      {
+        className: "text-sm font-medium",
+      },
+      `<span class="text-muted-foreground">Time: </span>${formattedTime}`
+    );
+
+    serviceInfo.appendChild(serviceLabel);
+    serviceInfo.appendChild(serviceValue);
+
+    summary.appendChild(serviceInfo);
+    summary.appendChild(dateInfo);
+    summary.appendChild(timeInfo);
+
+    contentWrapper.appendChild(header);
+    contentWrapper.appendChild(summary);
+    if (bookingError) {
+      const errorMessage = createElement(
+        "div",
+        {
+          className: "mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded",
+          role: "alert",
+        },
+        `<span class="text-sm">${bookingError}</span>`
+      );
+      contentWrapper.appendChild(errorMessage);
+    }
+
+    const paymentNote = createElement(
+      "p",
+      {
+        className: "mb-4 text-sm text-primary font-medium",
+      },
+      "Payment is collected in person after the session."
+    );
+
+    const form = createElement("form", {
+      className: "space-y-4",
+      id: "booking-submit-form",
+    });
+
+    if (memberProfile) {
+      if (!memberProfile.name) {
+        form.appendChild(
+          createFormField("fullName", "Name", "text", "Your full name", true)
+        );
+      }
+
+      if (!memberProfile.email) {
+        form.appendChild(
+          createFormField("email", "Email", "email", "you@example.com", true)
+        );
+      }
+
+      if (!memberProfile.phone) {
+        form.appendChild(
+          createFormField("phone", "Phone", "tel", "Your phone number", true)
+        );
+      }
+
+      const trainingLocationField = createFormField(
+        "trainingLocation",
+        "Training Location",
+        "text",
+        "Court, club, park, or neighborhood",
+        true
+      );
+      const notesField = createFormField(
+        "notes",
+        "Training goals or notes (optional)",
+        "textarea",
+        "Examples: serve consistency, backhand timing, match preparation",
+        false
+      );
+
+      form.appendChild(trainingLocationField);
+      form.appendChild(notesField);
+    } else {
+      form.appendChild(
+        createElement(
+          "p",
+          { className: "text-sm text-muted-foreground" },
+          "Log in to request this session. You can review the selected service, date, and time first."
+        )
+      );
+    }
+
+    const submitButton = createElement(
+      "button",
+      {
+        className:
+          "w-full py-2 px-4 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors",
+        type: "submit",
+      },
+      memberProfile ? "Request Booking" : "Log in to Request Booking"
+    );
+
+    form.appendChild(submitButton);
+
+    setFormDisabled(form, isSubmitting);
+    if (isSubmitting) {
+      submitButton.textContent = "Requesting...";
+    }
+
+    form.addEventListener("submit", handleBookingSubmit);
+    contentWrapper.appendChild(paymentNote);
+    contentWrapper.appendChild(form);
+
+    panel.appendChild(contentWrapper);
+
+    bookingFormContainer.appendChild(panel);
+  }
+  function createFormField(
+    id: string,
+    label: string,
+    type: "text" | "email" | "tel" | "textarea",
+    placeholder: string,
+    required: boolean
+  ): HTMLDivElement {
+    const fieldWrapper = createElement("div");
+
+    const labelElement = createElement(
+      "label",
+      {
+        className: "block text-sm font-medium mb-1",
+        for: id,
+      },
+      label
+    );
+
+    fieldWrapper.appendChild(labelElement);
+
+    if (type === "textarea") {
+      const textarea = createElement("textarea", {
+        id,
+        name: id,
+        placeholder,
+        className:
+          "w-full px-3 py-2 border border-gray-300 rounded-md shadow-xs focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent",
+      });
+      textarea.value = getStoredFormValue(id);
+
+      if (required) {
+        textarea.setAttribute("required", "true");
+      }
+
+      fieldWrapper.appendChild(textarea);
+    } else {
+      const input = createElement("input", {
+        type,
+        id,
+        name: id,
+        placeholder,
+        className:
+          "w-full px-3 py-2 border border-gray-300 rounded-md shadow-xs focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent",
+      });
+      input.value = getStoredFormValue(id);
+
+      if (required) {
+        input.setAttribute("required", "true");
+      }
+
+      fieldWrapper.appendChild(input);
+    }
+
+    return fieldWrapper;
+  }
+
+  async function handleBookingSubmit(event: Event): Promise<void> {
+    event.preventDefault();
+
+    if (!selectedDate || !selectedSlot || !selectedService) {
+      bookingError = "Please select a service, date, and time.";
+      updateBookingForm();
+      return;
+    }
+
+    const form = event.target as HTMLFormElement;
+    if (isSubmitting) return;
+
+    if (!memberProfile) {
+      savePendingBookingSelection({
+        serviceId: selectedService.id,
+        date: getDateKey(selectedDate),
+        slotTime: selectedSlot.time,
+      });
+      window.location.href = getLoginUrl();
+      return;
+    }
+
+    const formData: BookingData = {
+      name: getFormValue(form, "fullName") || memberProfile?.name || "",
+      email: getFormValue(form, "email") || memberProfile?.email || "",
+      phone: getFormValue(form, "phone") || memberProfile?.phone || "",
+      trainingLocation: getFormValue(form, "trainingLocation"),
+      notes: getFormValue(form, "notes"),
+      serviceId: selectedService.id,
+      serviceName: selectedService.name,
+      servicePrice: selectedService.price,
+      serviceDuration: selectedService.duration,
+    };
+    const slotAtSubmit = selectedSlot;
+
+    currentFormValues = formData;
+    bookingError = "";
+    isSubmitting = true;
+    dispatchBookingSubmittingChanged(true);
+    updateBookingForm();
+
+    try {
+      const result = await createBooking(formData, slotAtSubmit);
+      const bookingId = result.booking?._id || result.booking?.id || result._id || result.id;
+      if (!bookingId) {
+        throw new Error("No booking ID returned");
+      }
+
+      saveBookingDetails(formData);
+      clearPendingBookingSelection();
+      window.location.href = `/confirmation?bookingId=${encodeURIComponent(bookingId)}`;
+    } catch (error) {
+      console.error("Error creating booking:", error);
+      bookingError = "We could not request this booking. Please try again.";
+      isSubmitting = false;
+      dispatchBookingSubmittingChanged(false);
+      updateBookingForm();
+    }
+  }
+
+  function getFormValue(form: HTMLFormElement, name: string): string {
+    const field = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
+    return field?.value?.trim() || "";
+  }
+
+  function getMemberProfile(): {
+    memberId?: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+  } | null {
+    const data = document.getElementById("member-profile-data")?.textContent;
+    return data ? JSON.parse(data) : null;
+  }
+
+  function getInitialBookingDetails(): Partial<BookingData> {
+    const data = document.getElementById("initial-booking-details-data")?.textContent;
+    return data ? JSON.parse(data) : {};
+  }
+
+  function getSavedBookingDetails(): Partial<BookingData> {
+    try {
+      const data =
+        localStorage.getItem(getSavedBookingDetailsKey()) ||
+        (memberProfile ? localStorage.getItem(getGuestBookingDetailsKey()) : null);
+      if (!data) return {};
+
+      const parsed = JSON.parse(data) as Partial<BookingData>;
+      const savedDetails: Partial<BookingData> = {};
+      const name = sanitizeSavedValue(parsed.name);
+      const email = sanitizeSavedValue(parsed.email);
+      const phone = sanitizeSavedValue(parsed.phone);
+      const trainingLocation = sanitizeSavedValue(parsed.trainingLocation);
+
+      if (name) savedDetails.name = name;
+      if (email) savedDetails.email = email;
+      if (phone) savedDetails.phone = phone;
+      if (trainingLocation) savedDetails.trainingLocation = trainingLocation;
+
+      return savedDetails;
+    } catch {
+      return {};
+    }
+  }
+
+  function saveBookingDetails(bookingData: BookingData): void {
+    try {
+      localStorage.setItem(
+        getSavedBookingDetailsKey(),
+        JSON.stringify({
+          name: bookingData.name,
+          email: bookingData.email,
+          phone: bookingData.phone,
+          trainingLocation: bookingData.trainingLocation,
+        })
+      );
+    } catch {
+      // Ignore storage failures so booking completion is not blocked.
+    }
+  }
+
+  function getSavedBookingDetailsKey(): string {
+    return memberProfile?.memberId
+      ? `tennis-coach.booking-details.${memberProfile.memberId}`
+      : getGuestBookingDetailsKey();
+  }
+
+  function getGuestBookingDetailsKey(): string {
+    return "tennis-coach.booking-details.guest";
+  }
+
+  function sanitizeSavedValue(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim() ? value : undefined;
+  }
+
+  function getStoredFormValue(name: string): string {
+    if (name === "fullName") return currentFormValues.name || "";
+    if (name === "email") return currentFormValues.email || "";
+    if (name === "phone") return currentFormValues.phone || "";
+    if (name === "trainingLocation") return currentFormValues.trainingLocation || "";
+    if (name === "notes") return currentFormValues.notes || "";
+    return "";
+  }
+
+  function saveCurrentFormValues(): void {
+    const form = document.getElementById("booking-submit-form");
+    if (!(form instanceof HTMLFormElement)) return;
+
+    currentFormValues = {
+      ...currentFormValues,
+      name: getFormValue(form, "fullName") || memberProfile?.name || "",
+      email: getFormValue(form, "email") || memberProfile?.email || "",
+      phone: getFormValue(form, "phone") || memberProfile?.phone || "",
+      trainingLocation: getFormValue(form, "trainingLocation"),
+      notes: getFormValue(form, "notes"),
+    };
+  }
+
+  function setFormDisabled(form: HTMLFormElement, disabled: boolean): void {
+    form.querySelectorAll("input, textarea, button").forEach((control) => {
+      if (
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLTextAreaElement ||
+        control instanceof HTMLButtonElement
+      ) {
+        control.disabled = disabled;
+      }
+    });
+  }
+
+  function getLoginUrl(): string {
+    const returnToUrl = `${window.location.pathname}${window.location.search}`;
+    return `/api/auth/login?returnToUrl=${encodeURIComponent(returnToUrl)}`;
+  }
+
+</script>

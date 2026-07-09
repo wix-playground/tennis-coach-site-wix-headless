@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "skills": {
+    "wix-app": {
+      "source": "node_modules/@wix/agent-skills",
+      "sourceType": "local",
+      "computedHash": "61e9edb397667617e974a1565d9081e48ed64c990f75c7e09029d9ad1ba44d69"
+    },
+    "wix-design-system": {
+      "source": "node_modules/@wix/agent-skills",
+      "sourceType": "local",
+      "computedHash": "bee87f4486050e11eec2b914f67f2535462c7e29d25f110d72740b617f556bd8"
+    },
+    "wix-headless": {
+      "source": "wix/skills",
+      "sourceType": "github",
+      "skillPath": "skills/wix-headless/SKILL.md",
+      "computedHash": "77c48c8061c7c2aafdc1178a2ce47111b08c0f81a9e78b8326920f4e3f844604"
+    },
+    "wix-manage": {
+      "source": "wix/skills",
+      "sourceType": "github",
+      "skillPath": "skills/wix-manage/SKILL.md",
+      "computedHash": "a33ceeb1178fbb263791927e1a2b0b19ddb4f0e454519700caaf00e426e5eca9"
+    }
+  }
+}

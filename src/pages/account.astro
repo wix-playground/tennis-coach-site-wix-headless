@@ -1,0 +1,108 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Navbar from "../components/Navbar.astro";
+import Footer from "../components/Footer.astro";
+import Panel from "../components/ui/Panel.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import ErrorMessage from "../components/ui/ErrorMessage.astro";
+import "../styles/global.css";
+import { getLoginUrl, getMemberSession } from "../utils/auth";
+import {
+  listUpcomingMemberBookings,
+  type MemberBookingSummary,
+} from "../utils/booking-service";
+
+const memberSession = await getMemberSession(Astro.cookies);
+
+if (!memberSession) {
+  return Astro.redirect(getLoginUrl(Astro.url.pathname, Astro.url.search));
+}
+
+let bookings: MemberBookingSummary[] = [];
+let bookingsLoadError = false;
+
+try {
+  bookings = await listUpcomingMemberBookings(memberSession.memberId);
+} catch (error) {
+  console.error("Error loading upcoming bookings:", error);
+  bookingsLoadError = true;
+}
+---
+
+<Layout>
+  <div class="min-h-screen bg-linear-to-b from-white to-secondary/10">
+    <Navbar />
+
+    <main class="max-w-5xl mx-auto pt-32 pb-16 px-4">
+      <div class="mb-8">
+        <h1 class="text-3xl md:text-4xl font-bold text-primary mb-2">My Account</h1>
+        <p class="text-muted-foreground">View, reschedule, or cancel your upcoming tennis bookings.</p>
+      </div>
+
+      {bookingsLoadError ? (
+        <Panel padding="lg">
+          <ErrorMessage message="Upcoming bookings could not be loaded. Try again." />
+          <div class="mt-6">
+            <a href="/account" class="inline-block py-2 px-4 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
+              Retry
+            </a>
+          </div>
+        </Panel>
+      ) : bookings.length === 0 ? (
+        <Panel padding="lg" isEmptyState={true}>
+          <EmptyState icon="calendar" message="You do not have any upcoming bookings." />
+          <div class="mt-6 text-center">
+            <a href="/schedule" class="inline-block py-2 px-4 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
+              Book a Tennis Session
+            </a>
+          </div>
+        </Panel>
+      ) : (
+        <div class="space-y-4">
+          {bookings.map((booking) => (
+            <article class="bg-white rounded-lg border border-gray-100 shadow-xs p-5">
+              <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                <div>
+                  <p class="text-sm font-medium text-accent mb-1">{booking.displayDate} at {booking.displayTime}</p>
+                  <h2 class="text-xl font-semibold mb-2">{booking.serviceName}</h2>
+                  <div class="text-sm text-muted-foreground space-y-1">
+                    <p>{booking.servicePrice}{booking.serviceDuration ? ` · ${booking.serviceDuration}` : ""}</p>
+                    <p>Training Location: {booking.trainingLocation || "Not provided"}</p>
+                    {booking.notes && <p>Notes: {booking.notes}</p>}
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                  <a
+                    href={`/confirmation?bookingId=${encodeURIComponent(booking.id)}`}
+                    class="px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                  >
+                    View Details
+                  </a>
+                  {booking.allowedActions.reschedule && (
+                    <a
+                      href={`/account/reschedule?bookingId=${encodeURIComponent(booking.id)}`}
+                      class="px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                    >
+                      Reschedule
+                    </a>
+                  )}
+                  {booking.allowedActions.cancel && (
+                    <a
+                      href={`/account/cancel?bookingId=${encodeURIComponent(booking.id)}`}
+                      class="px-3 py-2 text-sm border border-destructive text-destructive rounded-lg hover:bg-destructive/5 transition-colors"
+                    >
+                      Cancel
+                    </a>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </main>
+
+    <Footer />
+  </div>
+</Layout>

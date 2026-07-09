@@ -1,0 +1,135 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Navbar from "../components/Navbar.astro";
+import Footer from "../components/Footer.astro";
+import Panel from "../components/ui/Panel.astro";
+import BackButton from "../components/ui/BackButton.astro";
+import Icon from "../components/ui/Icon.astro";
+import ErrorMessage from "../components/ui/ErrorMessage.astro";
+import "../styles/global.css";
+import { BUSINESS_NAME } from "../utils/constants";
+import { getLoginUrl, getMemberSession } from "../utils/auth";
+import { getMemberBooking, type MemberBookingSummary } from "../utils/booking-service";
+
+const memberSession = await getMemberSession(Astro.cookies);
+
+if (!memberSession) {
+  return Astro.redirect(getLoginUrl(Astro.url.pathname, Astro.url.search));
+}
+
+const bookingId = Astro.url.searchParams.get("bookingId");
+
+if (!bookingId) {
+  return Astro.redirect("/account");
+}
+
+let booking: MemberBookingSummary | null = null;
+let bookingLoadError = false;
+
+try {
+  booking = await getMemberBooking(bookingId, memberSession.memberId);
+} catch (error) {
+  console.error("Error loading booking confirmation:", error);
+  bookingLoadError = true;
+}
+
+if (!bookingLoadError && !booking) {
+  return Astro.redirect("/account");
+}
+---
+
+<Layout>
+  <div class="min-h-screen">
+    <Navbar />
+
+    <div class="max-w-3xl mx-auto pt-32 pb-16 px-4">
+      <div class="mb-6">
+        <BackButton href="/account" text="Back to My Account" />
+      </div>
+
+      {bookingLoadError ? (
+        <Panel padding="lg">
+          <ErrorMessage message="Booking details could not be loaded. Try again." />
+          <div class="mt-6 flex flex-col sm:flex-row gap-3">
+            <a href={`/confirmation?bookingId=${encodeURIComponent(bookingId)}`} class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-center">
+              Retry
+            </a>
+            <a href="/account" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors text-center">
+              My Account
+            </a>
+          </div>
+        </Panel>
+      ) : booking && (
+      <Panel padding="lg" class="text-center">
+        <div
+          class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 mb-6 animate-scale-in"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-8 w-8 text-primary"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+        </div>
+
+        <div class="animate-fade-up">
+          <h1 class="text-3xl font-bold mb-4">Booking Requested</h1>
+        </div>
+
+        <div class="animate-fade-up delay-100">
+          <p class="text-muted-foreground mb-8 max-w-xl mx-auto">
+            Your tennis booking has been requested with {BUSINESS_NAME}. Payment will be collected in person after the session.
+          </p>
+        </div>
+
+        <div class="animate-fade-up delay-200">
+          <div class="bg-secondary/40 p-6 rounded-xl mb-8 inline-block mx-auto">
+            <div class="flex items-center justify-center gap-3 mb-4">
+              <Icon name="calendar" class="text-primary" />
+              <span class="font-medium text-lg">Booking Details</span>
+            </div>
+
+            <div class="text-left space-y-2">
+              <p><span class="text-muted-foreground">Service:</span> {booking.serviceName}</p>
+              <p><span class="text-muted-foreground">Price:</span> {booking.servicePrice}</p>
+              <p><span class="text-muted-foreground">Name:</span> {booking.name}</p>
+              <p><span class="text-muted-foreground">Date:</span> {booking.displayDate}</p>
+              <p><span class="text-muted-foreground">Time:</span> {booking.displayTime}</p>
+              {booking.email && <p><span class="text-muted-foreground">Email:</span> {booking.email}</p>}
+              {booking.phone && <p><span class="text-muted-foreground">Phone:</span> {booking.phone}</p>}
+              <p><span class="text-muted-foreground">Training Location:</span> {booking.trainingLocation}</p>
+              {booking.notes && <p><span class="text-muted-foreground">Notes:</span> {booking.notes}</p>}
+            </div>
+          </div>
+        </div>
+
+        <div class="animate-fade-up delay-300">
+          <div class="flex flex-col sm:flex-row gap-4 justify-center">
+            <a
+              href="/account"
+              class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              My Account
+            </a>
+            <a
+              href="/schedule"
+              class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
+            >
+              Book Another Session
+            </a>
+          </div>
+        </div>
+      </Panel>
+      )}
+    </div>
+
+    <Footer />
+  </div>
+</Layout>

@@ -1,0 +1,176 @@
+---
+import Panel from './ui/Panel.astro';
+
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<div class={className}>
+  <Panel>
+    <div class="flex flex-col space-y-4">
+      <h3 class="text-base font-medium">Choose a session</h3>
+      
+      <div id="service-options" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <p class="text-sm text-muted-foreground sm:col-span-3">Loading sessions...</p>
+      </div>
+
+      <p class="text-sm text-muted-foreground">Payment is collected in person after your session.</p>
+    </div>
+  </Panel>
+</div>
+
+<script>
+  import {
+    dispatchSessionTypeChanged,
+    onBookingSubmittingChanged,
+  } from '../utils/event-utils';
+  import { getBookableServices, type BookingService } from '../utils/booking-service';
+  import { createElement, replaceContent } from '../utils/dom-utils';
+  import {
+    getPendingBookingSelection,
+    savePendingBookingSelection,
+  } from '../utils/booking-selection-storage';
+  
+  const serviceOptions = document.getElementById('service-options');
+  let currentServiceId = '';
+  let services: BookingService[] = [];
+  let isLoading = false;
+  let hasError = false;
+  let isSubmitting = false;
+  
+  // Handle session type change
+  function handleServiceChange(service: BookingService): void {
+    if (isSubmitting) return;
+    // Early return if it's the same type
+    if (service.id === currentServiceId) return;
+    
+    // Update UI
+    document.querySelectorAll('[data-service-id]').forEach((button) => {
+      button.classList.toggle('session-type-active', button.getAttribute('data-service-id') === service.id);
+    });
+    
+    // Update state
+    currentServiceId = service.id;
+    savePendingBookingSelection({ serviceId: service.id, slotTime: null });
+    
+    // Dispatch event
+    dispatchSessionTypeChanged(service);
+  }
+
+  async function renderServices(): Promise<void> {
+    if (!serviceOptions) return;
+
+    isLoading = true;
+    hasError = false;
+    updateServicesUI();
+
+    try {
+      services = await getBookableServices();
+      const pendingSelection = getPendingBookingSelection();
+      const selectedService =
+        services.find((service) => service.id === currentServiceId) ||
+        services.find((service) => service.id === pendingSelection.serviceId) ||
+        services[0] ||
+        null;
+      currentServiceId = selectedService?.id || '';
+      if (selectedService) {
+        savePendingBookingSelection({ serviceId: selectedService.id });
+        dispatchSessionTypeChanged(selectedService);
+      }
+    } catch (error) {
+      console.error('Error loading services:', error);
+      services = [];
+      currentServiceId = '';
+      hasError = true;
+    } finally {
+      isLoading = false;
+      updateServicesUI();
+    }
+  }
+
+  function updateServicesUI(): void {
+    if (!serviceOptions) return;
+
+    replaceContent(serviceOptions, '');
+
+    if (isLoading) {
+      serviceOptions.appendChild(
+        createElement('div', { className: 'flex items-center justify-center py-6 sm:col-span-3' }, '<svg class="animate-spin h-5 w-5 text-primary" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span class="ml-2 text-sm text-muted-foreground">Loading sessions...</span>')
+      );
+      return;
+    }
+
+    if (hasError) {
+      const errorWrapper = createElement('div', {
+        className: 'bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded sm:col-span-3',
+        role: 'alert',
+      });
+      const message = createElement('p', { className: 'text-sm mb-3' }, 'Sessions could not be loaded. Try again.');
+      const retryButton = createElement('button', {
+        className: 'text-sm font-semibold underline disabled:opacity-60',
+        type: 'button',
+      }, 'Retry');
+      retryButton.addEventListener('click', renderServices);
+      errorWrapper.appendChild(message);
+      errorWrapper.appendChild(retryButton);
+      serviceOptions.appendChild(errorWrapper);
+      return;
+    }
+
+    if (services.length === 0) {
+      serviceOptions.appendChild(
+        createElement('p', { className: 'text-sm text-muted-foreground sm:col-span-3' }, 'Online booking is temporarily unavailable.')
+      );
+      return;
+    }
+
+    services.forEach((service) => {
+      const isSelected = service.id === currentServiceId;
+      const button = createElement('button', {
+        className: `p-4 border rounded-lg bg-white hover:bg-primary/5 transition-colors text-left ${isSelected ? 'session-type-active' : ''} ${isSubmitting ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`,
+        'data-service-id': service.id,
+        type: 'button',
+      });
+      button.disabled = isSubmitting;
+
+      const header = createElement('div', { className: 'flex items-start justify-between gap-3 mb-2' });
+      const name = createElement('h4', { className: 'font-medium' });
+      const price = createElement('span', { className: 'font-semibold text-primary' });
+      const duration = createElement('p', { className: 'text-sm text-muted-foreground' });
+
+      name.textContent = service.name;
+      price.textContent = service.price;
+      duration.textContent = service.duration;
+
+      header.appendChild(name);
+      header.appendChild(price);
+      button.appendChild(header);
+      button.appendChild(duration);
+      button.addEventListener('click', () => handleServiceChange(service));
+      serviceOptions.appendChild(button);
+    });
+  }
+
+  onBookingSubmittingChanged((submitting) => {
+    isSubmitting = submitting;
+    updateServicesUI();
+  });
+
+  // Initialize by dispatching the default type
+  document.addEventListener('DOMContentLoaded', () => {
+    // Add styles for active session type
+    const style = document.createElement('style');
+    style.textContent = `
+      .session-type-active {
+        border-color: var(--color-primary) !important;
+        background-color: rgb(22 101 52 / 0.05) !important;
+        box-shadow: 0 0 0 1px var(--color-primary);
+      }
+    `;
+    document.head.appendChild(style);
+    renderServices();
+  });
+</script>

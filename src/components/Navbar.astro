@@ -1,0 +1,39 @@
+---
+import { BUSINESS_NAME } from '../utils/constants';
+import { getMemberProfile } from '../utils/auth';
+
+const memberProfile = await getMemberProfile(Astro.cookies);
+const returnToUrl = `${Astro.url.pathname}${Astro.url.search}`;
+const loginHref = `/api/auth/login?returnToUrl=${encodeURIComponent(returnToUrl)}`;
+---
+
+<header class="fixed top-0 left-0 w-full backdrop-blur-md bg-white/80 z-50 border-b border-gray-100">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex flex-wrap justify-between items-center gap-x-4 gap-y-2 min-h-16 py-3">
+      <div class="flex min-w-0 items-center">
+        <a href="/" class="flex min-w-0 items-center">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M5.5 6.5c4 1.2 6.8 5.2 6.8 14"></path>
+            <path d="M18.5 17.5c-4-1.2-6.8-5.2-6.8-14"></path>
+          </svg>
+          <span class="ml-2 truncate text-lg sm:text-xl font-semibold text-primary">{BUSINESS_NAME}</span>
+        </a>
+      </div>
+      <nav class="flex flex-wrap items-center justify-end gap-x-1 sm:gap-x-4">
+        <a href="/" class="px-2 sm:px-3 py-2 text-sm font-medium text-gray-700 hover:text-primary transition-colors">Home</a>
+        <a href="/schedule" class="px-2 sm:px-3 py-2 text-sm font-medium text-gray-700 hover:text-primary transition-colors">Book</a>
+        {memberProfile ? (
+          <>
+            <a href="/account" class="px-2 sm:px-3 py-2 text-sm font-medium text-gray-700 hover:text-primary transition-colors">My Account</a>
+            <form method="post" action={`/api/auth/logout?returnToUrl=${encodeURIComponent("/")}`}>
+              <button type="submit" class="px-2 sm:px-3 py-2 text-sm font-medium text-gray-700 hover:text-primary transition-colors cursor-pointer">Logout</button>
+            </form>
+          </>
+        ) : (
+          <a href={loginHref} class="px-2 sm:px-3 py-2 text-sm font-medium text-gray-700 hover:text-primary transition-colors">Log in</a>
+        )}
+      </nav>
+    </div>
+  </div>
+</header>

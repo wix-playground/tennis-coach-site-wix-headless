@@ -1,0 +1,109 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import Navbar from "../../components/Navbar.astro";
+import Footer from "../../components/Footer.astro";
+import Panel from "../../components/ui/Panel.astro";
+import BackButton from "../../components/ui/BackButton.astro";
+import ErrorMessage from "../../components/ui/ErrorMessage.astro";
+import "../../styles/global.css";
+import { getLoginUrl, getMemberSession } from "../../utils/auth";
+import {
+  cancelMemberBooking,
+  getMemberBooking,
+  type MemberBookingSummary,
+} from "../../utils/booking-service";
+
+const memberSession = await getMemberSession(Astro.cookies);
+
+if (!memberSession) {
+  return Astro.redirect(getLoginUrl(Astro.url.pathname, Astro.url.search));
+}
+
+const bookingId =
+  Astro.request.method === "POST"
+    ? (await Astro.request.clone().formData()).get("bookingId")?.toString()
+    : Astro.url.searchParams.get("bookingId");
+
+if (!bookingId) {
+  return Astro.redirect("/account");
+}
+
+let booking: MemberBookingSummary | null = null;
+let bookingLoadError = false;
+let cancellationError = false;
+
+try {
+  booking = await getMemberBooking(bookingId, memberSession.memberId);
+} catch (error) {
+  console.error("Error loading booking for cancellation:", error);
+  bookingLoadError = true;
+}
+
+if (!bookingLoadError && (!booking || !booking.allowedActions.cancel)) {
+  return Astro.redirect("/account");
+}
+
+if (Astro.request.method === "POST" && booking) {
+  try {
+    await cancelMemberBooking(booking);
+    return Astro.redirect("/account");
+  } catch (error) {
+    console.error("Error canceling booking:", error);
+    cancellationError = true;
+  }
+}
+---
+
+<Layout>
+  <div class="min-h-screen bg-linear-to-b from-white to-secondary/10">
+    <Navbar />
+
+    <main class="max-w-2xl mx-auto pt-32 pb-16 px-4">
+      <div class="mb-6">
+        <BackButton href="/account" text="Back to My Account" />
+      </div>
+
+      {bookingLoadError ? (
+        <Panel padding="lg">
+          <ErrorMessage message="Booking details could not be loaded. Try again." />
+          <div class="mt-6 flex flex-col sm:flex-row gap-3">
+            <a href={`/account/cancel?bookingId=${encodeURIComponent(bookingId)}`} class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-center">
+              Retry
+            </a>
+            <a href="/account" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors text-center">
+              My Account
+            </a>
+          </div>
+        </Panel>
+      ) : booking && (
+      <Panel padding="lg">
+        <h1 class="text-2xl font-bold mb-4">Cancel Booking</h1>
+        <p class="text-muted-foreground mb-6">Please confirm that you want to cancel this upcoming booking.</p>
+        {cancellationError && (
+          <ErrorMessage message="This booking could not be canceled. Please try again." class="mb-6" />
+        )}
+
+        <div class="bg-secondary/40 rounded-lg p-4 mb-6 space-y-2">
+          <p><span class="text-muted-foreground">Service:</span> {booking.serviceName}</p>
+          <p><span class="text-muted-foreground">Date:</span> {booking.displayDate}</p>
+          <p><span class="text-muted-foreground">Time:</span> {booking.displayTime}</p>
+          <p><span class="text-muted-foreground">Training Location:</span> {booking.trainingLocation || "Not provided"}</p>
+          <p><span class="text-muted-foreground">Cancellation fee status:</span> {booking.cancellationFeeStatus || "No fee information available"}</p>
+        </div>
+
+        <form method="post" class="flex flex-col sm:flex-row gap-3" data-disable-on-submit>
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <button type="submit" class="px-4 py-2 bg-destructive text-white rounded-lg hover:bg-destructive/90 transition-colors">
+            Cancel Booking
+          </button>
+          <a href="/account" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors text-center">
+            Keep Booking
+          </a>
+        </form>
+      </Panel>
+      )}
+    </main>
+
+    <Footer />
+  </div>
+</Layout>

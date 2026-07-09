@@ -1,0 +1,20 @@
+---
+import { BUSINESS_NAME } from '../utils/constants';
+
+const currentYear = new Date().getFullYear();
+---
+
+<footer class="py-8 px-4 bg-primary/5">
+  <div class="max-w-7xl mx-auto text-center">
+    <div class="flex justify-center mb-3">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M5.5 6.5c4 1.2 6.8 5.2 6.8 14"></path>
+        <path d="M18.5 17.5c-4-1.2-6.8-5.2-6.8-14"></path>
+      </svg>
+    </div>
+    <p class="text-sm text-muted-foreground">
+      © {currentYear} {BUSINESS_NAME}. All rights reserved.
+    </p>
+  </div>
+</footer>

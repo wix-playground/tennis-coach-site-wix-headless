@@ -1,0 +1,178 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import Navbar from "../../components/Navbar.astro";
+import Footer from "../../components/Footer.astro";
+import Panel from "../../components/ui/Panel.astro";
+import BackButton from "../../components/ui/BackButton.astro";
+import ErrorMessage from "../../components/ui/ErrorMessage.astro";
+import "../../styles/global.css";
+import { getLoginUrl, getMemberSession } from "../../utils/auth";
+import {
+  getAvailableSlots,
+  getMemberBooking,
+  rescheduleMemberBooking,
+  type MemberBookingSummary,
+  type TimeSlot,
+} from "../../utils/booking-service";
+
+const memberSession = await getMemberSession(Astro.cookies);
+
+if (!memberSession) {
+  return Astro.redirect(getLoginUrl(Astro.url.pathname, Astro.url.search));
+}
+
+const todayDate = new Date();
+const minDate = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}`;
+const formData = Astro.request.method === "POST" ? await Astro.request.clone().formData() : null;
+const bookingId = formData?.get("bookingId")?.toString() || Astro.url.searchParams.get("bookingId");
+const requestedDate = formData?.get("date")?.toString() || Astro.url.searchParams.get("date") || "";
+const selectedDate = requestedDate >= minDate ? requestedDate : "";
+const selectedSlotTime = formData?.get("slotTime")?.toString() || "";
+
+if (!bookingId) {
+  return Astro.redirect("/account");
+}
+
+let booking: MemberBookingSummary | null = null;
+let bookingLoadError = false;
+let availabilityLoadError = false;
+let rescheduleError = false;
+
+try {
+  booking = await getMemberBooking(bookingId, memberSession.memberId);
+} catch (error) {
+  console.error("Error loading booking for reschedule:", error);
+  bookingLoadError = true;
+}
+
+if (!bookingLoadError && (!booking || !booking.allowedActions.reschedule || !booking.serviceId)) {
+  return Astro.redirect("/account");
+}
+
+let slots: TimeSlot[] = [];
+
+if (selectedDate && booking) {
+  try {
+    slots = await getAvailableSlots(new Date(`${selectedDate}T00:00:00.000Z`), booking.serviceId);
+  } catch (error) {
+    console.error("Error loading reschedule availability:", error);
+    availabilityLoadError = true;
+  }
+}
+
+if (Astro.request.method === "POST" && selectedSlotTime && booking && !availabilityLoadError) {
+  const selectedSlot = slots.find((slot) => slot.time === selectedSlotTime);
+  if (selectedSlot) {
+    try {
+      await rescheduleMemberBooking(booking, selectedSlot);
+      return Astro.redirect("/account");
+    } catch (error) {
+      console.error("Error rescheduling booking:", error);
+      rescheduleError = true;
+    }
+  } else {
+    rescheduleError = true;
+  }
+}
+
+const availableSlots = slots.filter((slot) => slot.available);
+---
+
+<Layout>
+  <div class="min-h-screen bg-linear-to-b from-white to-secondary/10">
+    <Navbar />
+
+    <main class="max-w-2xl mx-auto pt-32 pb-16 px-4">
+      <div class="mb-6">
+        <BackButton href="/account" text="Back to My Account" />
+      </div>
+
+      {bookingLoadError ? (
+        <Panel padding="lg">
+          <ErrorMessage message="Booking details could not be loaded. Try again." />
+          <div class="mt-6 flex flex-col sm:flex-row gap-3">
+            <a href={`/account/reschedule?bookingId=${encodeURIComponent(bookingId)}`} class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-center">
+              Retry
+            </a>
+            <a href="/account" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors text-center">
+              My Account
+            </a>
+          </div>
+        </Panel>
+      ) : booking && (
+      <Panel padding="lg">
+        <h1 class="text-2xl font-bold mb-4">Reschedule Booking</h1>
+        <p class="text-muted-foreground mb-6">Choose a new time for the same service. Your booking details stay the same.</p>
+        {rescheduleError && (
+          <ErrorMessage message="This booking could not be rescheduled. Please try again." class="mb-6" />
+        )}
+
+        <div class="bg-secondary/40 rounded-lg p-4 mb-6 space-y-2">
+          <p><span class="text-muted-foreground">Service:</span> {booking.serviceName}</p>
+          <p><span class="text-muted-foreground">Current booking:</span> {booking.displayDate} at {booking.displayTime}</p>
+        </div>
+
+        <form method="get" class="space-y-3 mb-6" data-disable-on-submit>
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <label class="block text-sm font-medium" for="date">New date</label>
+          <div class="flex flex-col sm:flex-row gap-3">
+            <input
+              id="date"
+              name="date"
+              type="date"
+              value={selectedDate}
+              min={minDate}
+              required
+              class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-xs focus:outline-hidden focus:ring-2 focus:ring-primary focus:border-transparent"
+            />
+            <button type="submit" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors">
+              Find Times
+            </button>
+          </div>
+        </form>
+
+        {selectedDate && (
+          <form method="post" class="space-y-4" data-disable-on-submit>
+            <input type="hidden" name="bookingId" value={booking.id} />
+            <input type="hidden" name="date" value={selectedDate} />
+            {availabilityLoadError ? (
+              <div>
+                <ErrorMessage message="Available times could not be loaded. Try again." />
+                <a
+                  href={`/account/reschedule?bookingId=${encodeURIComponent(booking.id)}&date=${encodeURIComponent(selectedDate)}`}
+                  class="mt-4 inline-block px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
+                >
+                  Retry
+                </a>
+              </div>
+            ) : (
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {availableSlots.map((slot) => (
+                  <label class="border rounded-lg p-3 cursor-pointer hover:bg-primary/5">
+                    <input type="radio" name="slotTime" value={slot.time} required class="mr-2" />
+                    {slot.display}
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {!availabilityLoadError && availableSlots.length === 0 && (
+              <p class="text-sm text-muted-foreground">No available times were found for this date.</p>
+            )}
+
+            <button
+              type="submit"
+              class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-60"
+              disabled={availabilityLoadError || availableSlots.length === 0}
+            >
+              Confirm New Time
+            </button>
+          </form>
+        )}
+      </Panel>
+      )}
+    </main>
+
+    <Footer />
+  </div>
+</Layout>
